@@ -57,6 +57,7 @@
     tideTimer: TIDE_INTERVAL,
     pulseFlash: 0,
     firstSealMapped: false,
+    showHelp: false,
     heatReading: 0,
     missMarkers: [],
     player: { x: W / 2, y: H * 0.45, r: 16, angle: 0, speed: 235 },
@@ -231,6 +232,18 @@
     hudHp.textContent = String(state.hp);
   }
 
+  function completeSeal(seal) {
+    if (seal.mapped || seal.status === "completed") return false;
+    seal.mapped = true;
+    seal.status = "completed";
+    seal.reveal = 1;
+    state.firstSealMapped = true;
+    state.score += 150;
+    state.shake = 4;
+    spawnParticles(seal.x, seal.y, "#ffcf6e", 18, 130);
+    return true;
+  }
+
   function triggerPulse() {
     if (state.mode !== "playing") return;
     state.pulseFlash = 0.25;
@@ -266,6 +279,9 @@
           hitSource = true;
           seal.reveal = clamp(seal.reveal + 0.32, 0, 1);
           spawnParticles(seal.x, seal.y, "#f5c25b", 8, 90);
+          if (seal.reveal >= 1) {
+            completeSeal(seal);
+          }
         }
       }
     }
@@ -388,14 +404,8 @@
         if (Math.random() < 0.25) {
           spawnParticles(seal.x, seal.y, "#f7c966", 1, 45);
         }
-        if (seal.reveal >= 1) {
-          seal.mapped = true;
-          seal.status = "completed";
-          state.firstSealMapped = true;
+        if (seal.reveal >= 1 && completeSeal(seal)) {
           mappedCount++;
-          state.score += 150;
-          state.shake = 4;
-          spawnParticles(seal.x, seal.y, "#ffcf6e", 18, 130);
         }
       } else {
         seal.status = "idle";
@@ -775,6 +785,22 @@
       ctx.restore();
     }
 
+    // Help banner (toggled with H)
+    if (state.showHelp && state.mode === "playing") {
+      ctx.save();
+      ctx.fillStyle = "rgba(245, 232, 200, 0.94)";
+      ctx.strokeStyle = "#c9963b";
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(CHAMBER.x + 140, CHAMBER.y + 12, CHAMBER.w - 280, 26);
+      ctx.strokeRect(CHAMBER.x + 140, CHAMBER.y + 12, CHAMBER.w - 280, 26);
+      ctx.fillStyle = "#2a1d14";
+      ctx.font = "bold 12px Georgia, serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("Aim beam at wax seals to map · Click/Space near levers to drain tide · H: Hide", W / 2, CHAMBER.y + 25);
+      ctx.restore();
+    }
+
     // Particles
     for (const pt of state.particles) {
       ctx.globalAlpha = clamp(pt.life / pt.maxLife, 0, 1);
@@ -836,6 +862,9 @@
     } else if (evt.code === "KeyR" && state.mode !== "menu" && !evt.repeat) {
       evt.preventDefault();
       startGame();
+    } else if (evt.code === "KeyH" && !evt.repeat) {
+      evt.preventDefault();
+      state.showHelp = !state.showHelp;
     }
   });
   window.addEventListener("keyup", (evt) => {
