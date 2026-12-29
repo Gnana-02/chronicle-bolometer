@@ -57,6 +57,8 @@
     tideTimer: TIDE_INTERVAL,
     pulseFlash: 0,
     firstSealMapped: false,
+    heatReading: 0,
+    missMarkers: [],
     player: { x: W / 2, y: H * 0.45, r: 16, angle: 0, speed: 235 },
     seals: [],
     levers: [],
@@ -198,6 +200,8 @@
     state.tideTimer = TIDE_INTERVAL;
     state.pulseFlash = 0;
     state.firstSealMapped = false;
+    state.heatReading = 0;
+    state.missMarkers = [];
     state.particles = [];
     state.player.x = CHAMBER.x + CHAMBER.w / 2;
     state.player.y = CHAMBER.y + CHAMBER.h * 0.42;
@@ -250,7 +254,8 @@
       }
     }
 
-    // Radiance burst boosts any seal in the aimed cone
+    // Radiance burst verifies placed marker against hidden heat sources in the aimed cone
+    let hitSource = false;
     for (const seal of state.seals) {
       if (seal.mapped) continue;
       const d = dist(p.x, p.y, seal.x, seal.y);
@@ -258,10 +263,16 @@
         const ang = Math.atan2(seal.y - p.y, seal.x - p.x);
         const diff = Math.abs(Math.atan2(Math.sin(ang - beamAngle), Math.cos(ang - beamAngle)));
         if (diff < 0.34) {
+          hitSource = true;
           seal.reveal = clamp(seal.reveal + 0.32, 0, 1);
           spawnParticles(seal.x, seal.y, "#f5c25b", 8, 90);
         }
       }
+    }
+
+    if (!hitSource) {
+      state.missMarkers.push({ x: pointer.x, y: pointer.y, life: 0.7 });
+      spawnParticles(pointer.x, pointer.y, "#8c7a6b", 4, 40);
     }
   }
 
@@ -351,8 +362,15 @@
     const bx = p.x + Math.cos(p.angle) * beamLen;
     const by = p.y + Math.sin(p.angle) * beamLen;
 
-    // Update parchment seal bolometers
+    // Update fading miss markers from pulses that did not hit a heat source
+    for (let i = state.missMarkers.length - 1; i >= 0; i--) {
+      state.missMarkers[i].life -= dt;
+      if (state.missMarkers[i].life <= 0) state.missMarkers.splice(i, 1);
+    }
+
+    // Update parchment seal bolometers and compute distance-based heat reading
     let mappedCount = 0;
+    let nearestDist = Infinity;
     for (const seal of state.seals) {
       seal.pulse += dt * 3;
       if (seal.mapped) {
@@ -360,6 +378,8 @@
         mappedCount++;
         continue;
       }
+      const dToSeal = dist(p.x, p.y, seal.x, seal.y);
+      if (dToSeal < nearestDist) nearestDist = dToSeal;
       const beamDist = pointToSegmentDist(seal.x, seal.y, p.x, p.y, bx, by);
       const inBeam = beamDist < seal.r + 22;
       if (inBeam) {
@@ -382,6 +402,10 @@
         seal.reveal = Math.max(0, seal.reveal - dt * 0.08);
       }
     }
+
+    state.heatReading = nearestDist < Infinity
+      ? Math.round(clamp(1 - nearestDist / 320, 0, 1) * 100)
+      : 0;
 
     // All seals mapped -> next manuscript page
     if (mappedCount === state.seals.length && state.seals.length > 0) {
@@ -722,6 +746,34 @@
     ctx.closePath();
     ctx.fill();
     ctx.restore();
+
+    // Fading miss marker rings
+    for (const m of state.missMarkers) {
+      ctx.save();
+      ctx.globalAlpha = clamp(m.life / 0.7, 0, 1);
+      ctx.strokeStyle = "#b5a08b";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, 12 + (0.7 - m.life) * 20, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Distance-based bolometer heat reading readout
+    if (state.mode === "playing") {
+      ctx.save();
+      ctx.fillStyle = "rgba(245, 232, 200, 0.92)";
+      ctx.strokeStyle = "#c9963b";
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(CHAMBER.x + 12, CHAMBER.y + 12, 118, 26);
+      ctx.strokeRect(CHAMBER.x + 12, CHAMBER.y + 12, 118, 26);
+      ctx.fillStyle = state.heatReading > 65 ? "#8f2d24" : "#2a1d14";
+      ctx.font = "bold 12px Georgia, serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`Heat: ${state.heatReading}%`, CHAMBER.x + 22, CHAMBER.y + 25);
+      ctx.restore();
+    }
 
     // Particles
     for (const pt of state.particles) {
