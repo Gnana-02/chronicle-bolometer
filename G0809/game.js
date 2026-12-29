@@ -271,7 +271,22 @@
     overlay.classList.remove("hidden");
   }
 
+  function winFinalChronicle() {
+    if (state.mode !== "playing") return;
+    state.mode = "final_victory";
+    syncHud();
+    overlayTitle.textContent = "Chronicle Sealed";
+    overlayDesc.textContent =
+      "All hidden heat sources mapped across the dark chambers before marginalia ink or rising water overwhelmed the folio.";
+    overlayScore.textContent = `Final Score: ${state.score} · Time: ${Math.floor(state.elapsedTime)}s`;
+    overlayScore.classList.remove("hidden");
+    startBtn.textContent = "Play Again (R)";
+    retryBtn.classList.add("hidden");
+    overlay.classList.remove("hidden");
+  }
+
   function endGame(reason) {
+    if (state.mode !== "playing") return;
     state.mode = "gameover";
     syncHud();
     overlayTitle.textContent = "Folio Submerged";
@@ -497,17 +512,24 @@
       ? Math.round(clamp(1 - nearestDist / 320, 0, 1) * 100)
       : 0;
 
-    // All seals mapped -> Level 1 victory or next manuscript page
-    if (mappedCount === state.seals.length && state.seals.length > 0) {
+    // All seals mapped -> Level 1 victory or Level 2 final victory
+    if (
+      state.mode === "playing" &&
+      mappedCount === state.seals.length &&
+      state.seals.length > 0 &&
+      state.hp > 0 &&
+      state.waterStep < maxWaterSteps
+    ) {
       state.score += 200;
       spawnParticles(p.x, p.y, "#ffe08a", 24, 150);
       if (state.page === 1) {
         winLevelOne();
         return;
       }
-      state.waterStep = Math.max(0, state.waterStep - 1);
-      state.tideTimer = TIDE_INTERVAL;
-      setupPage(state.page + 1);
+      if (state.page >= 2) {
+        winFinalChronicle();
+        return;
+      }
     }
 
     // Update fading marginalia ink hazards
