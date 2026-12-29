@@ -316,6 +316,29 @@
     syncHud();
   }
 
+  function restartCurrentStage() {
+    const currentPage = state.page || 1;
+    state.mode = "playing";
+    state.hp = 3;
+    state.invuln = 0;
+    state.shake = 0;
+    state.waterStep = 0;
+    state.waterLevel = 0.04;
+    state.tideTimer = TIDE_INTERVAL;
+    state.tideSurgeActive = 0;
+    state.tideRecovery = 0;
+    state.warningPlayedForCycle = false;
+    state.pulseFlash = 0;
+    state.player.x = CHAMBER.x + CHAMBER.w / 2;
+    state.player.y = CHAMBER.y + CHAMBER.h * 0.42;
+
+    setupPage(currentPage);
+    overlay.classList.add("hidden");
+    overlayScore.classList.add("hidden");
+    retryBtn.classList.add("hidden");
+    syncHud();
+  }
+
   function winLevelOne() {
     state.mode = "victory";
     syncHud();
@@ -1071,7 +1094,11 @@
       actionPulse();
     } else if (evt.code === "KeyR" && !evt.repeat) {
       evt.preventDefault();
-      startGame();
+      if (state.mode === "final_victory" || state.mode === "menu") {
+        startGame();
+      } else {
+        restartCurrentStage();
+      }
     } else if (evt.code === "KeyH" && !evt.repeat) {
       evt.preventDefault();
       state.showHelp = !state.showHelp;
@@ -1097,16 +1124,19 @@
       state.mode = "playing";
       state.waterStep = 0;
       state.tideTimer = TIDE_INTERVAL;
+      state.warningPlayedForCycle = false;
       setupPage(2);
       overlay.classList.add("hidden");
       overlayScore.classList.add("hidden");
       retryBtn.classList.add("hidden");
       syncHud();
+    } else if (state.mode === "gameover") {
+      restartCurrentStage();
     } else {
       startGame();
     }
   });
-  retryBtn.addEventListener("click", startGame);
+  retryBtn.addEventListener("click", restartCurrentStage);
 
   // Initialize and start the single rAF loop
   setupPage(1);
