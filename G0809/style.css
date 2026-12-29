@@ -79,8 +79,8 @@ body {
 
 .stage-wrap {
   position: relative;
-  width: min(960px, 100%);
-  aspect-ratio: 960 / 580;
+  width: min(960px, 100%, calc((100vh - 86px) * 16 / 9));
+  aspect-ratio: 16 / 9;
   border: 3px solid var(--gold);
   border-radius: 8px;
   overflow: hidden;

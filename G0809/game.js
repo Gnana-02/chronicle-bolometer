@@ -18,6 +18,14 @@
 
   const W = canvas.width;
   const H = canvas.height;
+  let canvasBounds = canvas.getBoundingClientRect();
+
+  function updateCanvasBounds() {
+    canvasBounds = canvas.getBoundingClientRect();
+  }
+
+  window.addEventListener("resize", updateCanvasBounds);
+  window.addEventListener("scroll", updateCanvasBounds, { passive: true });
 
   const MARGIN = { left: 56, right: 56, top: 44, bottom: 52 };
   const CHAMBER = {
@@ -599,9 +607,11 @@
   }
 
   function updatePointer(evt) {
-    const rect = canvas.getBoundingClientRect();
-    pointer.x = ((evt.clientX - rect.left) / rect.width) * W;
-    pointer.y = ((evt.clientY - rect.top) / rect.height) * H;
+    updateCanvasBounds();
+    const scaleX = canvasBounds.width > 0 ? W / canvasBounds.width : 1;
+    const scaleY = canvasBounds.height > 0 ? H / canvasBounds.height : 1;
+    pointer.x = clamp((evt.clientX - canvasBounds.left) * scaleX, 0, W);
+    pointer.y = clamp((evt.clientY - canvasBounds.top) * scaleY, 0, H);
   }
 
   canvas.addEventListener("mousemove", updatePointer);
