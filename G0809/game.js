@@ -79,7 +79,11 @@
     1: {
       title: "Folio I — Tutorial Chamber",
       tideActive: false,
+      tideInterval: 10,
+      maxWaterSteps: 5,
+      sealRevealRate: 0.65,
       inkCount: 0,
+      inkSpeed: 0,
       seals: [
         { x: CHAMBER.x + CHAMBER.w * 0.28, y: CHAMBER.y + CHAMBER.h * 0.34, r: 22 },
         { x: CHAMBER.x + CHAMBER.w * 0.72, y: CHAMBER.y + CHAMBER.h * 0.32, r: 22 },
@@ -90,7 +94,11 @@
     2: {
       title: "Folio II — High-Pressure Finale",
       tideActive: true,
+      tideInterval: 10,
+      maxWaterSteps: 5,
+      sealRevealRate: 0.65,
       inkCount: 4,
+      inkSpeed: 58,
       seals: [
         { x: CHAMBER.x + CHAMBER.w * 0.18, y: CHAMBER.y + CHAMBER.h * 0.24, r: 22 },
         { x: CHAMBER.x + CHAMBER.w * 0.82, y: CHAMBER.y + CHAMBER.h * 0.24, r: 22 },
@@ -197,17 +205,18 @@
 
     // Spawn fading marginalia ink hazards from level config
     const inkCount = cfg ? cfg.inkCount : 2 + Math.min(pageNum, 4);
+    const inkSpeed = cfg ? cfg.inkSpeed : 58 + pageNum * 6;
     for (let i = 0; i < inkCount; i++) {
-      spawnInkHazard();
+      spawnInkHazard(inkSpeed);
     }
   }
 
-  function spawnInkHazard() {
+  function spawnInkHazard(baseSpeed = 58) {
     const fromLeft = Math.random() < 0.5;
     const x = fromLeft ? CHAMBER.x + 18 : CHAMBER.x + CHAMBER.w - 18;
     const y = rand(CHAMBER.y + 50, CHAMBER.y + CHAMBER.h - 110);
     const angle = fromLeft ? rand(-0.6, 0.6) : Math.PI + rand(-0.6, 0.6);
-    const speed = rand(46, 78) + state.page * 6;
+    const speed = rand(baseSpeed * 0.85, baseSpeed * 1.2);
     state.inks.push({
       x,
       y,
@@ -403,21 +412,23 @@
 
     const activeCfg = LEVEL_CONFIGS[state.page];
     const tideActive = activeCfg ? activeCfg.tideActive : state.page > 1;
+    const tideInterval = activeCfg ? activeCfg.tideInterval : TIDE_INTERVAL;
+    const maxWaterSteps = activeCfg ? activeCfg.maxWaterSteps : MAX_WATER_STEPS;
     if (tideActive) {
       state.tideTimer -= dt;
       if (state.tideTimer <= 0) {
         state.waterStep += 1;
-        state.tideTimer = TIDE_INTERVAL;
+        state.tideTimer = tideInterval;
         state.tideSurgeActive = 1.2;
         state.tideRecovery = 2.0;
         state.shake = 5;
-        if (state.waterStep >= MAX_WATER_STEPS) {
+        if (state.waterStep >= maxWaterSteps) {
           endGame("The rising tide flooded every lower control lever and drowned the chamber.");
           return;
         }
       }
     } else {
-      state.tideTimer = TIDE_INTERVAL;
+      state.tideTimer = tideInterval;
     }
 
     const targetWater = 0.04 + (state.waterStep / MAX_WATER_STEPS) * 0.52;
@@ -468,7 +479,8 @@
       const inBeam = beamDist < seal.r + 22;
       if (inBeam) {
         seal.status = "selected";
-        seal.reveal = clamp(seal.reveal + dt * 0.65, 0, 1);
+        const revealRate = activeCfg ? activeCfg.sealRevealRate : 0.65;
+        seal.reveal = clamp(seal.reveal + dt * revealRate, 0, 1);
         if (Math.random() < 0.25) {
           spawnParticles(seal.x, seal.y, "#f7c966", 1, 45);
         }
