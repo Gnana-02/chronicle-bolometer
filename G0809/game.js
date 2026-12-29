@@ -59,6 +59,8 @@
     waterLevel: 0, // 0..1 of chamber height
     waterStep: 0,
     tideTimer: TIDE_INTERVAL,
+    tideSurgeActive: 0,
+    tideRecovery: 0,
     pulseFlash: 0,
     firstSealMapped: false,
     showHelp: false,
@@ -229,6 +231,8 @@
     state.waterStep = 0;
     state.waterLevel = 0.04;
     state.tideTimer = TIDE_INTERVAL;
+    state.tideSurgeActive = 0;
+    state.tideRecovery = 0;
     state.pulseFlash = 0;
     state.firstSealMapped = false;
     state.heatReading = 0;
@@ -394,6 +398,9 @@
     p.angle = Math.atan2(pointer.y - p.y, pointer.x - p.x);
 
     // Rising water every 10 seconds (driven by separate level constraint)
+    if (state.tideSurgeActive > 0) state.tideSurgeActive = Math.max(0, state.tideSurgeActive - dt);
+    if (state.tideRecovery > 0) state.tideRecovery = Math.max(0, state.tideRecovery - dt);
+
     const activeCfg = LEVEL_CONFIGS[state.page];
     const tideActive = activeCfg ? activeCfg.tideActive : state.page > 1;
     if (tideActive) {
@@ -401,6 +408,8 @@
       if (state.tideTimer <= 0) {
         state.waterStep += 1;
         state.tideTimer = TIDE_INTERVAL;
+        state.tideSurgeActive = 1.2;
+        state.tideRecovery = 2.0;
         state.shake = 5;
         if (state.waterStep >= MAX_WATER_STEPS) {
           endGame("The rising tide flooded every lower control lever and drowned the chamber.");
@@ -862,6 +871,26 @@
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText("Aim beam at wax seals to map · Click/Space near levers to drain tide · H: Hide", W / 2, CHAMBER.y + 25);
+      ctx.restore();
+    }
+
+    // Visible tide warning (last 3 seconds before surge)
+    const cfg = LEVEL_CONFIGS[state.page];
+    const tideOn = cfg ? cfg.tideActive : state.page > 1;
+    if (state.mode === "playing" && tideOn && state.tideTimer <= 3.0) {
+      ctx.save();
+      const pulse = 0.65 + 0.35 * Math.sin(state.time * 10);
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = "rgba(143, 45, 36, 0.92)";
+      ctx.strokeStyle = "#ffd977";
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(W / 2 - 145, CHAMBER.y + 12, 290, 26);
+      ctx.strokeRect(W / 2 - 145, CHAMBER.y + 12, 290, 26);
+      ctx.fillStyle = "#fff3da";
+      ctx.font = "bold 12px Georgia, serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`⚠ Tide Surge in ${Math.ceil(state.tideTimer)}s — Pull Lower Lever`, W / 2, CHAMBER.y + 25);
       ctx.restore();
     }
 
