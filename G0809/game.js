@@ -37,6 +37,10 @@
     w: W - MARGIN.left - MARGIN.right,
     h: H - MARGIN.top - MARGIN.bottom,
   };
+  const prefersReducedMotion =
+    typeof window !== "undefined" &&
+    window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const TIDE_INTERVAL = 10; // seconds per water rise step
   const MAX_WATER_STEPS = 5;
@@ -122,6 +126,7 @@
   }
 
   function spawnParticles(x, y, color, count, speed = 80) {
+    if (prefersReducedMotion) return;
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const s = rand(speed * 0.3, speed);
@@ -318,9 +323,10 @@
     seal.mapped = true;
     seal.status = "completed";
     seal.reveal = 1;
+    seal.successAnim = 0.6;
     state.firstSealMapped = true;
     state.score += 150;
-    state.shake = 4;
+    if (!prefersReducedMotion) state.shake = 4;
     spawnParticles(seal.x, seal.y, "#ffcf6e", 18, 130);
     return true;
   }
@@ -483,6 +489,7 @@
     let nearestDist = Infinity;
     for (const seal of state.seals) {
       seal.pulse += dt * 3;
+      if (seal.successAnim > 0) seal.successAnim = Math.max(0, seal.successAnim - dt);
       if (seal.mapped) {
         seal.status = "completed";
         mappedCount++;
@@ -637,7 +644,7 @@
 
   function render() {
     ctx.save();
-    if (state.shake > 0) {
+    if (state.shake > 0 && !prefersReducedMotion) {
       ctx.translate(rand(-state.shake, state.shake), rand(-state.shake, state.shake));
     }
 
@@ -721,8 +728,15 @@
         ctx.restore();
       }
 
-      // Completed double-ring emblem
+      // Completed double-ring emblem + clear success outline
       if (isCompleted) {
+        ctx.beginPath();
+        const extraR = seal.successAnim > 0 && !prefersReducedMotion ? (0.6 - seal.successAnim) * 26 : 0;
+        ctx.arc(seal.x, seal.y, seal.r + 5 + extraR, 0, Math.PI * 2);
+        ctx.strokeStyle = "#fff4cf";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
         ctx.fillStyle = "#fff4cf";
         ctx.font = "bold 16px Georgia, serif";
         ctx.textAlign = "center";
@@ -864,14 +878,21 @@
     ctx.fill();
     ctx.restore();
 
-    // Fading miss marker rings
+    // Distinct invalid-action cue (crimson ring + X at miss coordinates)
     for (const m of state.missMarkers) {
       ctx.save();
       ctx.globalAlpha = clamp(m.life / 0.7, 0, 1);
-      ctx.strokeStyle = "#b5a08b";
+      const radius = prefersReducedMotion ? 12 : 12 + (0.7 - m.life) * 16;
+      ctx.strokeStyle = "#d9534f";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(m.x, m.y, 12 + (0.7 - m.life) * 20, 0, Math.PI * 2);
+      ctx.arc(m.x, m.y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(m.x - 5, m.y - 5);
+      ctx.lineTo(m.x + 5, m.y + 5);
+      ctx.moveTo(m.x + 5, m.y - 5);
+      ctx.lineTo(m.x - 5, m.y + 5);
       ctx.stroke();
       ctx.restore();
     }
