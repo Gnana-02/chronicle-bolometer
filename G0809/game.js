@@ -13,6 +13,8 @@
   const hudPage = document.getElementById("hud-page");
   const hudMapped = document.getElementById("hud-mapped");
   const hudScore = document.getElementById("hud-score");
+  const hudTime = document.getElementById("hud-time");
+  const hudTideWrap = document.getElementById("hud-tide-wrap");
   const hudTide = document.getElementById("hud-tide");
   const hudHp = document.getElementById("hud-hp");
 
@@ -47,6 +49,7 @@
   const state = {
     mode: "menu", // menu | playing | gameover
     time: 0,
+    elapsedTime: 0,
     page: 1,
     score: 0,
     hp: 3,
@@ -192,6 +195,7 @@
   function startGame() {
     state.mode = "playing";
     state.time = 0;
+    state.elapsedTime = 0;
     state.score = 0;
     state.hp = 3;
     state.invuln = 0;
@@ -228,7 +232,13 @@
     hudPage.textContent = String(state.page);
     hudMapped.textContent = `${mapped}/${state.seals.length}`;
     hudScore.textContent = String(state.score);
-    hudTide.textContent = `${Math.ceil(state.tideTimer)}s`;
+    hudTime.textContent = `${Math.floor(state.elapsedTime)}s`;
+    if (state.page > 1) {
+      hudTideWrap.style.display = "";
+      hudTide.textContent = `${Math.ceil(state.tideTimer)}s`;
+    } else {
+      hudTideWrap.style.display = "none";
+    }
     hudHp.textContent = String(state.hp);
   }
 
@@ -246,6 +256,8 @@
 
   function triggerPulse() {
     if (state.mode !== "playing") return;
+
+    state.elapsedTime += dt;
     state.pulseFlash = 0.25;
 
     const p = state.player;
@@ -317,6 +329,8 @@
     }
 
     if (state.mode !== "playing") return;
+
+    state.elapsedTime += dt;
 
     const p = state.player;
     let mx = 0;
