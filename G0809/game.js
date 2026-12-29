@@ -1,0 +1,634 @@
+(() => {
+  "use strict";
+
+  const canvas = document.getElementById("game-canvas");
+  const ctx = canvas.getContext("2d");
+
+  const overlay = document.getElementById("overlay");
+  const overlayTitle = document.getElementById("overlay-title");
+  const overlayDesc = document.getElementById("overlay-desc");
+  const overlayScore = document.getElementById("overlay-score");
+  const startBtn = document.getElementById("start-btn");
+
+  const hudPage = document.getElementById("hud-page");
+  const hudMapped = document.getElementById("hud-mapped");
+  const hudScore = document.getElementById("hud-score");
+  const hudTide = document.getElementById("hud-tide");
+  const hudHp = document.getElementById("hud-hp");
+
+  const W = canvas.width;
+  const H = canvas.height;
+
+  const MARGIN = { left: 56, right: 56, top: 44, bottom: 52 };
+  const CHAMBER = {
+    x: MARGIN.left,
+    y: MARGIN.top,
+    w: W - MARGIN.left - MARGIN.right,
+    h: H - MARGIN.top - MARGIN.bottom,
+  };
+
+  const TIDE_INTERVAL = 10; // seconds per water rise step
+  const MAX_WATER_STEPS = 5;
+
+  const keys = new Set();
+  const pointer = { x: W / 2, y: H / 2, down: false };
+
+  let rafId = null;
+  let lastTime = 0;
+
+  const state = {
+    mode: "menu", // menu | playing | gameover
+    time: 0,
+    page: 1,
+    score: 0,
+    hp: 3,
+    invuln: 0,
+    shake: 0,
+    waterLevel: 0, // 0..1 of chamber height
+    waterStep: 0,
+    tideTimer: TIDE_INTERVAL,
+    pulseFlash: 0,
+    player: { x: W / 2, y: H * 0.45, r: 16, angle: 0, speed: 235 },
+    seals: [],
+    levers: [],
+    inks: [],
+    particles: [],
+  };
+
+  const GLYPHS = ["§", "¶", "†", "‡", "⌘", "✦", "❖", "❧"];
+
+  function rand(min, max) {
+    return min + Math.random() * (max - min);
+  }
+
+  function clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
+
+  function dist(ax, ay, bx, by) {
+    return Math.hypot(bx - ax, by - ay);
+  }
+
+  function spawnParticles(x, y, color, count, speed = 80) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = rand(speed * 0.3, speed);
+      state.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * s,
+        vy: Math.sin(a) * s,
+        life: rand(0.35, 0.8),
+        maxLife: 0.8,
+        r: rand(2, 5),
+        color,
+      });
+    }
+  }
+
+  function setupPage(pageNum) {
+    state.page = pageNum;
+    state.seals = [];
+    state.levers = [];
+    state.inks = [];
+
+    const sealCount = Math.min(4 + pageNum - 1, 8);
+    for (let i = 0; i < sealCount; i++) {
+      let sx = 0;
+      let sy = 0;
+      let tries = 0;
+      do {
+        sx = rand(CHAMBER.x + 70, CHAMBER.x + CHAMBER.w - 70);
+        sy = rand(CHAMBER.y + 64, CHAMBER.y + CHAMBER.h - 140);
+        tries++;
+      } while (
+        tries < 30 &&
+        state.seals.some((s) => dist(s.x, s.y, sx, sy) < 95)
+      );
+
+      state.seals.push({
+        x: sx,
+        y: sy,
+        r: 22,
+        reveal: 0, // 0..1
+        mapped: false,
+        pulse: rand(0, Math.PI * 2),
+      });
+    }
+
+    // Three lower control levers that can be submerged as water rises
+    const leverPositions = [0.22, 0.5, 0.78];
+    for (let i = 0; i < leverPositions.length; i++) {
+      state.levers.push({
+        x: CHAMBER.x + CHAMBER.w * leverPositions[i],
+        y: CHAMBER.y + CHAMBER.h - 46 - (i === 1 ? 18 : 0),
+        w: 36,
+        h: 44,
+        cooldown: 0,
+        pulled: 0,
+        submerged: false,
+      });
+    }
+
+    // Spawn initial fading marginalia ink hazards
+    const inkCount = 2 + Math.min(pageNum, 4);
+    for (let i = 0; i < inkCount; i++) {
+      spawnInkHazard();
+    }
+  }
+
+  function spawnInkHazard() {
+    const fromLeft = Math.random() < 0.5;
+    const x = fromLeft ? CHAMBER.x + 18 : CHAMBER.x + CHAMBER.w - 18;
+    const y = rand(CHAMBER.y + 50, CHAMBER.y + CHAMBER.h - 110);
+    const angle = fromLeft ? rand(-0.6, 0.6) : Math.PI + rand(-0.6, 0.6);
+    const speed = rand(46, 78) + state.page * 6;
+    state.inks.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      r: rand(14, 21),
+      phase: rand(0, Math.PI * 2),
+      glyph: GLYPHS[Math.floor(Math.random() * GLYPHS.length)],
+      alpha: 0.2,
+    });
+  }
+
+  function startGame() {
+    state.mode = "playing";
+    state.time = 0;
+    state.score = 0;
+    state.hp = 3;
+    state.invuln = 0;
+    state.shake = 0;
+    state.waterStep = 0;
+    state.waterLevel = 0.04;
+    state.tideTimer = TIDE_INTERVAL;
+    state.pulseFlash = 0;
+    state.particles = [];
+    state.player.x = CHAMBER.x + CHAMBER.w / 2;
+    state.player.y = CHAMBER.y + CHAMBER.h * 0.42;
+
+    setupPage(1);
+    overlay.classList.add("hidden");
+    overlayScore.classList.add("hidden");
+    syncHud();
+  }
+
+  function endGame(reason) {
+    state.mode = "gameover";
+    overlayTitle.textContent = "Folio Submerged";
+    overlayDesc.textContent = reason;
+    overlayScore.textContent = `Final Score: ${state.score} · Page ${state.page}`;
+    overlayScore.classList.remove("hidden");
+    startBtn.textContent = "Open New Folio";
+    overlay.classList.remove("hidden");
+  }
+
+  function syncHud() {
+    const mapped = state.seals.filter((s) => s.mapped).length;
+    hudPage.textContent = String(state.page);
+    hudMapped.textContent = `${mapped}/${state.seals.length}`;
+    hudScore.textContent = String(state.score);
+    hudTide.textContent = `${Math.ceil(state.tideTimer)}s`;
+    hudHp.textContent = String(state.hp);
+  }
+
+  function triggerPulse() {
+    if (state.mode !== "playing") return;
+    state.pulseFlash = 0.25;
+
+    const p = state.player;
+    const beamAngle = Math.atan2(pointer.y - p.y, pointer.x - p.x);
+
+    // Check levers first: clicking/pulsing near an unsubmerged lever drains water
+    for (const lever of state.levers) {
+      if (lever.submerged || lever.cooldown > 0) continue;
+      const dPtr = dist(pointer.x, pointer.y, lever.x, lever.y);
+      const dPlr = dist(p.x, p.y, lever.x, lever.y);
+      if (dPtr < 44 || dPlr < 68) {
+        lever.pulled = 0.4;
+        lever.cooldown = 3.5;
+        state.waterStep = Math.max(0, state.waterStep - 1);
+        state.tideTimer = TIDE_INTERVAL;
+        state.score += 40;
+        spawnParticles(lever.x, lever.y, "#e8b954", 12, 100);
+        return;
+      }
+    }
+
+    // Radiance burst boosts any seal in the aimed cone
+    for (const seal of state.seals) {
+      if (seal.mapped) continue;
+      const d = dist(p.x, p.y, seal.x, seal.y);
+      if (d < 290) {
+        const ang = Math.atan2(seal.y - p.y, seal.x - p.x);
+        const diff = Math.abs(Math.atan2(Math.sin(ang - beamAngle), Math.cos(ang - beamAngle)));
+        if (diff < 0.34) {
+          seal.reveal = clamp(seal.reveal + 0.32, 0, 1);
+          spawnParticles(seal.x, seal.y, "#f5c25b", 8, 90);
+        }
+      }
+    }
+  }
+
+  function pointToSegmentDist(px, py, ax, ay, bx, by) {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq === 0) return dist(px, py, ax, ay);
+    const t = clamp(((px - ax) * dx + (py - ay) * dy) / lenSq, 0, 1);
+    return dist(px, py, ax + t * dx, ay + t * dy);
+  }
+
+  function update(dt) {
+    state.time += dt;
+    if (state.pulseFlash > 0) state.pulseFlash = Math.max(0, state.pulseFlash - dt);
+    if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 28);
+    if (state.invuln > 0) state.invuln = Math.max(0, state.invuln - dt);
+
+    // Update particles regardless of mode for polish
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const pt = state.particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.life -= dt;
+      if (pt.life <= 0) state.particles.splice(i, 1);
+    }
+
+    if (state.mode !== "playing") return;
+
+    const p = state.player;
+    let mx = 0;
+    let my = 0;
+    if (keys.has("KeyW") || keys.has("ArrowUp")) my -= 1;
+    if (keys.has("KeyS") || keys.has("ArrowDown")) my += 1;
+    if (keys.has("KeyA") || keys.has("ArrowLeft")) mx -= 1;
+    if (keys.has("KeyD") || keys.has("ArrowRight")) mx += 1;
+
+    if (mx !== 0 || my !== 0) {
+      const len = Math.hypot(mx, my);
+      p.x += (mx / len) * p.speed * dt;
+      p.y += (my / len) * p.speed * dt;
+    }
+
+    p.x = clamp(p.x, CHAMBER.x + p.r + 4, CHAMBER.x + CHAMBER.w - p.r - 4);
+    p.y = clamp(p.y, CHAMBER.y + p.r + 4, CHAMBER.y + CHAMBER.h - p.r - 4);
+    p.angle = Math.atan2(pointer.y - p.y, pointer.x - p.x);
+
+    // Rising water every 10 seconds
+    state.tideTimer -= dt;
+    if (state.tideTimer <= 0) {
+      state.waterStep += 1;
+      state.tideTimer = TIDE_INTERVAL;
+      state.shake = 5;
+      if (state.waterStep >= MAX_WATER_STEPS) {
+        endGame("The rising tide flooded every lower control lever and drowned the chamber.");
+        return;
+      }
+    }
+
+    const targetWater = 0.04 + (state.waterStep / MAX_WATER_STEPS) * 0.52;
+    state.waterLevel += (targetWater - state.waterLevel) * Math.min(1, dt * 3);
+    const waterY = CHAMBER.y + CHAMBER.h * (1 - state.waterLevel);
+
+    // Update levers
+    for (const lever of state.levers) {
+      lever.submerged = lever.y + 8 >= waterY;
+      if (lever.cooldown > 0) lever.cooldown = Math.max(0, lever.cooldown - dt);
+      if (lever.pulled > 0) lever.pulled = Math.max(0, lever.pulled - dt);
+    }
+
+    // Beam segment
+    const beamLen = 290;
+    const bx = p.x + Math.cos(p.angle) * beamLen;
+    const by = p.y + Math.sin(p.angle) * beamLen;
+
+    // Update parchment seal bolometers
+    let mappedCount = 0;
+    for (const seal of state.seals) {
+      seal.pulse += dt * 3;
+      if (seal.mapped) {
+        mappedCount++;
+        continue;
+      }
+      const beamDist = pointToSegmentDist(seal.x, seal.y, p.x, p.y, bx, by);
+      const inBeam = beamDist < seal.r + 22;
+      if (inBeam) {
+        seal.reveal = clamp(seal.reveal + dt * 0.65, 0, 1);
+        if (Math.random() < 0.25) {
+          spawnParticles(seal.x, seal.y, "#f7c966", 1, 45);
+        }
+        if (seal.reveal >= 1) {
+          seal.mapped = true;
+          mappedCount++;
+          state.score += 150;
+          state.shake = 4;
+          spawnParticles(seal.x, seal.y, "#ffcf6e", 18, 130);
+        }
+      } else {
+        seal.reveal = Math.max(0, seal.reveal - dt * 0.08);
+      }
+    }
+
+    // All seals mapped -> next manuscript page
+    if (mappedCount === state.seals.length && state.seals.length > 0) {
+      state.score += 200;
+      state.waterStep = Math.max(0, state.waterStep - 1);
+      state.tideTimer = TIDE_INTERVAL;
+      setupPage(state.page + 1);
+      spawnParticles(p.x, p.y, "#ffe08a", 24, 150);
+    }
+
+    // Update fading marginalia ink hazards
+    for (const ink of state.inks) {
+      ink.phase += dt * 2.2;
+      ink.alpha = 0.22 + 0.68 * (0.5 + 0.5 * Math.sin(ink.phase));
+      ink.x += ink.vx * dt;
+      ink.y += ink.vy * dt;
+
+      if (ink.x < CHAMBER.x + ink.r || ink.x > CHAMBER.x + CHAMBER.w - ink.r) {
+        ink.vx *= -1;
+        ink.x = clamp(ink.x, CHAMBER.x + ink.r, CHAMBER.x + CHAMBER.w - ink.r);
+      }
+      if (ink.y < CHAMBER.y + ink.r || ink.y > CHAMBER.y + CHAMBER.h - ink.r - 12) {
+        ink.vy *= -1;
+        ink.y = clamp(ink.y, CHAMBER.y + ink.r, CHAMBER.y + CHAMBER.h - ink.r - 12);
+      }
+
+      if (ink.alpha > 0.45 && state.invuln <= 0 && dist(p.x, p.y, ink.x, ink.y) < p.r + ink.r - 4) {
+        state.hp -= 1;
+        state.invuln = 1.4;
+        state.shake = 10;
+        spawnParticles(p.x, p.y, "#8f2d24", 16, 120);
+        if (state.hp <= 0) {
+          endGame("Fading marginalia ink blotted out your radiant sensor.");
+          return;
+        }
+      }
+    }
+
+    syncHud();
+  }
+
+  function drawManuscriptFrame() {
+    // Parchment margin background
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, "#ead8b0");
+    bg.addColorStop(1, "#cfb47f");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle ruled lines on margins
+    ctx.strokeStyle = "rgba(102, 70, 38, 0.16)";
+    ctx.lineWidth = 1;
+    for (let y = 18; y < H; y += 22) {
+      ctx.beginPath();
+      ctx.moveTo(14, y);
+      ctx.lineTo(W - 14, y);
+      ctx.stroke();
+    }
+
+    // Gold inner border around dark chamber
+    ctx.fillStyle = "#161116";
+    ctx.fillRect(CHAMBER.x, CHAMBER.y, CHAMBER.w, CHAMBER.h);
+
+    ctx.strokeStyle = "#c9963b";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(CHAMBER.x, CHAMBER.y, CHAMBER.w, CHAMBER.h);
+
+    // Corner flourishes
+    const corners = [
+      [CHAMBER.x, CHAMBER.y],
+      [CHAMBER.x + CHAMBER.w, CHAMBER.y],
+      [CHAMBER.x, CHAMBER.y + CHAMBER.h],
+      [CHAMBER.x + CHAMBER.w, CHAMBER.y + CHAMBER.h],
+    ];
+    ctx.fillStyle = "#8f2d24";
+    for (const [cx, cy] of corners) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#e6b95c";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  }
+
+  function render() {
+    ctx.save();
+    if (state.shake > 0) {
+      ctx.translate(rand(-state.shake, state.shake), rand(-state.shake, state.shake));
+    }
+
+    drawManuscriptFrame();
+
+    // Clip to dark chamber
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(CHAMBER.x + 2, CHAMBER.y + 2, CHAMBER.w - 4, CHAMBER.h - 4);
+    ctx.clip();
+
+    // Radiant chamber background glow
+    const p = state.player;
+    const glow = ctx.createRadialGradient(p.x, p.y, 12, p.x, p.y, 260);
+    glow.addColorStop(0, "rgba(232, 185, 84, 0.22)");
+    glow.addColorStop(1, "rgba(22, 17, 22, 0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(CHAMBER.x, CHAMBER.y, CHAMBER.w, CHAMBER.h);
+
+    // Radiant sensor cone beam
+    const beamLen = 290;
+    const spread = 0.26 + state.pulseFlash * 0.4;
+    const beamGrad = ctx.createRadialGradient(p.x, p.y, 8, p.x, p.y, beamLen);
+    beamGrad.addColorStop(0, `rgba(255, 222, 130, ${0.42 + state.pulseFlash})`);
+    beamGrad.addColorStop(1, "rgba(235, 165, 65, 0)");
+    ctx.fillStyle = beamGrad;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.arc(p.x, p.y, beamLen, p.angle - spread, p.angle + spread);
+    ctx.closePath();
+    ctx.fill();
+
+    // Hidden heat sources / parchment seal bolometers
+    for (const seal of state.seals) {
+      const heatAlpha = seal.mapped ? 0.95 : 0.14 + seal.reveal * 0.8 + 0.06 * Math.sin(seal.pulse);
+      const sealGlow = ctx.createRadialGradient(seal.x, seal.y, 4, seal.x, seal.y, seal.r + 22);
+      if (seal.mapped) {
+        sealGlow.addColorStop(0, "rgba(255, 210, 96, 0.65)");
+        sealGlow.addColorStop(1, "rgba(255, 210, 96, 0)");
+      } else {
+        sealGlow.addColorStop(0, `rgba(204, 82, 46, ${heatAlpha})`);
+        sealGlow.addColorStop(1, "rgba(143, 45, 36, 0)");
+      }
+      ctx.fillStyle = sealGlow;
+      ctx.beginPath();
+      ctx.arc(seal.x, seal.y, seal.r + 22, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Wax seal circle
+      ctx.beginPath();
+      ctx.arc(seal.x, seal.y, seal.r, 0, Math.PI * 2);
+      ctx.fillStyle = seal.mapped ? "#c9963b" : `rgba(143, 45, 36, ${Math.max(0.2, heatAlpha)})`;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = seal.mapped ? "#fff0be" : `rgba(240, 200, 120, ${heatAlpha})`;
+      ctx.stroke();
+
+      // Progress ring
+      if (!seal.mapped && seal.reveal > 0) {
+        ctx.beginPath();
+        ctx.arc(seal.x, seal.y, seal.r + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * seal.reveal);
+        ctx.strokeStyle = "#ffd977";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+    }
+
+    // Lower control levers
+    for (const lever of state.levers) {
+      ctx.save();
+      ctx.translate(lever.x, lever.y);
+      ctx.fillStyle = lever.submerged ? "#39464f" : "#6b4c2d";
+      ctx.strokeStyle = lever.submerged ? "#5a7282" : lever.cooldown > 0 ? "#8a704a" : "#e3b559";
+      ctx.lineWidth = 2;
+      ctx.fillRect(-16, -20, 32, 40);
+      ctx.strokeRect(-16, -20, 32, 40);
+
+      // Lever arm
+      const armY = lever.pulled > 0 ? 10 : -10;
+      ctx.strokeStyle = lever.submerged ? "#6f8696" : "#f0cf84";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, armY);
+      ctx.stroke();
+
+      ctx.fillStyle = lever.submerged ? "#4e6473" : lever.cooldown > 0 ? "#7a5b3c" : "#c93f32";
+      ctx.beginPath();
+      ctx.arc(0, armY, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Rising water overlay
+    const waterY = CHAMBER.y + CHAMBER.h * (1 - state.waterLevel);
+    const waterGrad = ctx.createLinearGradient(0, waterY, 0, CHAMBER.y + CHAMBER.h);
+    waterGrad.addColorStop(0, "rgba(38, 92, 122, 0.72)");
+    waterGrad.addColorStop(1, "rgba(18, 42, 62, 0.92)");
+    ctx.fillStyle = waterGrad;
+    ctx.beginPath();
+    ctx.moveTo(CHAMBER.x, CHAMBER.y + CHAMBER.h);
+    for (let x = CHAMBER.x; x <= CHAMBER.x + CHAMBER.w; x += 20) {
+      const wave = Math.sin(x * 0.03 + state.time * 2.5) * 4;
+      ctx.lineTo(x, waterY + wave);
+    }
+    ctx.lineTo(CHAMBER.x + CHAMBER.w, CHAMBER.y + CHAMBER.h);
+    ctx.closePath();
+    ctx.fill();
+
+    // Fading marginalia ink hazards
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const ink of state.inks) {
+      ctx.save();
+      ctx.globalAlpha = ink.alpha;
+      ctx.fillStyle = "#120c14";
+      ctx.beginPath();
+      ctx.arc(ink.x, ink.y, ink.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#8d79b5";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = "#d9c8f5";
+      ctx.font = `bold ${Math.round(ink.r * 1.1)}px Georgia, serif`;
+      ctx.fillText(ink.glyph, ink.x, ink.y + 1);
+      ctx.restore();
+    }
+
+    // Player radiant sensor
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    if (state.invuln > 0 && Math.floor(state.time * 12) % 2 === 0) {
+      ctx.globalAlpha = 0.45;
+    }
+    ctx.rotate(p.angle);
+    ctx.fillStyle = "#e0b04e";
+    ctx.strokeStyle = "#fff1c2";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Sensor lens pointer
+    ctx.fillStyle = "#8f2d24";
+    ctx.beginPath();
+    ctx.moveTo(p.r + 8, 0);
+    ctx.lineTo(4, -7);
+    ctx.lineTo(4, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Particles
+    for (const pt of state.particles) {
+      ctx.globalAlpha = clamp(pt.life / pt.maxLife, 0, 1);
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.restore(); // end chamber clip
+    ctx.restore(); // end shake
+  }
+
+  // Single requestAnimationFrame loop
+  function loop(timestamp) {
+    if (!lastTime) lastTime = timestamp;
+    const dt = Math.min(0.05, (timestamp - lastTime) / 1000);
+    lastTime = timestamp;
+
+    update(dt);
+    render();
+
+    rafId = window.requestAnimationFrame(loop);
+  }
+
+  function updatePointer(evt) {
+    const rect = canvas.getBoundingClientRect();
+    pointer.x = ((evt.clientX - rect.left) / rect.width) * W;
+    pointer.y = ((evt.clientY - rect.top) / rect.height) * H;
+  }
+
+  canvas.addEventListener("mousemove", updatePointer);
+  canvas.addEventListener("mousedown", (evt) => {
+    updatePointer(evt);
+    pointer.down = true;
+    triggerPulse();
+  });
+  window.addEventListener("mouseup", () => {
+    pointer.down = false;
+  });
+
+  window.addEventListener("keydown", (evt) => {
+    keys.add(evt.code);
+    if (evt.code === "Space" && state.mode === "playing") {
+      evt.preventDefault();
+      triggerPulse();
+    }
+  });
+  window.addEventListener("keyup", (evt) => {
+    keys.delete(evt.code);
+  });
+
+  startBtn.addEventListener("click", startGame);
+
+  // Initialize and start the single rAF loop
+  setupPage(1);
+  syncHud();
+  rafId = window.requestAnimationFrame(loop);
+})();

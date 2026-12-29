@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>G0809 — Chronicle Bolometer</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="folio-shell">
+    <header class="hud-bar">
+      <div class="hud-brand">
+        <span class="dropcap">G</span>
+        <span class="title">0809 · Chronicle Bolometer</span>
+      </div>
+      <div class="hud-stats">
+        <span class="stat">Page <strong id="hud-page">1</strong></span>
+        <span class="stat">Mapped <strong id="hud-mapped">0/4</strong></span>
+        <span class="stat">Score <strong id="hud-score">0</strong></span>
+        <span class="stat">Tide <strong id="hud-tide">10s</strong></span>
+        <span class="stat">Wards <strong id="hud-hp">3</strong></span>
+      </div>
+    </header>
+
+    <main class="stage-wrap">
+      <canvas id="game-canvas" width="960" height="580" aria-label="Chronicle Bolometer game canvas"></canvas>
+
+      <div id="overlay" class="overlay">
+        <div class="overlay-card">
+          <p class="eyebrow">Illuminated Manuscript Folio</p>
+          <h1 id="overlay-title">Chronicle Bolometer</h1>
+          <p id="overlay-desc">
+            Move with <strong>WASD / Arrows</strong> and aim your radiant sensor with the <strong>mouse</strong>.
+            Reveal and hold the beam on hidden <strong>parchment seal bolometers</strong> to map each dark chamber.
+            Every <strong>10 seconds</strong> the tide rises and submerges lower <strong>control levers</strong> —
+            aim and <strong>click / Space</strong> on a lever to drain the flood. Avoid <strong>fading marginalia ink</strong>.
+          </p>
+          <p id="overlay-score" class="overlay-score hidden"></p>
+          <button id="start-btn" class="start-btn" type="button">Open Folio &amp; Start</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
