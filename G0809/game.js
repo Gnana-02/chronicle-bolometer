@@ -73,6 +73,32 @@
 
   const GLYPHS = ["§", "¶", "†", "‡", "⌘", "✦", "❖", "❧"];
 
+  const LEVEL_CONFIGS = {
+    1: {
+      title: "Folio I — Tutorial Chamber",
+      tideActive: false,
+      inkCount: 0,
+      seals: [
+        { x: CHAMBER.x + CHAMBER.w * 0.28, y: CHAMBER.y + CHAMBER.h * 0.34, r: 22 },
+        { x: CHAMBER.x + CHAMBER.w * 0.72, y: CHAMBER.y + CHAMBER.h * 0.32, r: 22 },
+        { x: CHAMBER.x + CHAMBER.w * 0.36, y: CHAMBER.y + CHAMBER.h * 0.62, r: 22 },
+        { x: CHAMBER.x + CHAMBER.w * 0.66, y: CHAMBER.y + CHAMBER.h * 0.60, r: 22 },
+      ],
+    },
+    2: {
+      title: "Folio II — High-Pressure Finale",
+      tideActive: true,
+      inkCount: 4,
+      seals: [
+        { x: CHAMBER.x + CHAMBER.w * 0.18, y: CHAMBER.y + CHAMBER.h * 0.24, r: 22 },
+        { x: CHAMBER.x + CHAMBER.w * 0.82, y: CHAMBER.y + CHAMBER.h * 0.24, r: 22 },
+        { x: CHAMBER.x + CHAMBER.w * 0.50, y: CHAMBER.y + CHAMBER.h * 0.38, r: 22 },
+        { x: CHAMBER.x + CHAMBER.w * 0.26, y: CHAMBER.y + CHAMBER.h * 0.66, r: 22 },
+        { x: CHAMBER.x + CHAMBER.w * 0.74, y: CHAMBER.y + CHAMBER.h * 0.66, r: 22 },
+      ],
+    },
+  };
+
   function rand(min, max) {
     return min + Math.random() * (max - min);
   }
@@ -107,21 +133,20 @@
     state.seals = [];
     state.levers = [];
     state.inks = [];
+    state.particles = [];
+    state.missMarkers = [];
+    state.pulseFlash = 0;
+    state.shake = 0;
+    state.invuln = 0;
 
-    const openingSeals = [
-      { x: CHAMBER.x + CHAMBER.w * 0.28, y: CHAMBER.y + CHAMBER.h * 0.34, r: 22 },
-      { x: CHAMBER.x + CHAMBER.w * 0.72, y: CHAMBER.y + CHAMBER.h * 0.32, r: 22 },
-      { x: CHAMBER.x + CHAMBER.w * 0.36, y: CHAMBER.y + CHAMBER.h * 0.62, r: 22 },
-      { x: CHAMBER.x + CHAMBER.w * 0.66, y: CHAMBER.y + CHAMBER.h * 0.60, r: 22 },
-    ];
-
-    const sealCount = Math.min(4 + pageNum - 1, 8);
+    const cfg = LEVEL_CONFIGS[pageNum];
+    const sealCount = cfg ? cfg.seals.length : Math.min(4 + pageNum - 1, 8);
     for (let i = 0; i < sealCount; i++) {
       let sx = 0;
       let sy = 0;
-      if (pageNum === 1 && i < openingSeals.length) {
-        sx = openingSeals[i].x;
-        sy = openingSeals[i].y;
+      if (cfg && i < cfg.seals.length) {
+        sx = cfg.seals[i].x;
+        sy = cfg.seals[i].y;
       } else {
         let tries = 0;
         do {
@@ -168,8 +193,8 @@
       });
     }
 
-    // Spawn fading marginalia ink hazards only after the tutorial page
-    const inkCount = pageNum === 1 ? 0 : 2 + Math.min(pageNum, 4);
+    // Spawn fading marginalia ink hazards from level config
+    const inkCount = cfg ? cfg.inkCount : 2 + Math.min(pageNum, 4);
     for (let i = 0; i < inkCount; i++) {
       spawnInkHazard();
     }
@@ -539,7 +564,8 @@
     ctx.font = "italic bold 13px Georgia, serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    const folioLabel = state.page === 1 ? "Folio I — Tutorial Chamber" : `Folio ${state.page}`;
+    const cfg = LEVEL_CONFIGS[state.page];
+    const folioLabel = cfg ? cfg.title : `Folio ${state.page}`;
     ctx.fillText(folioLabel, W / 2, CHAMBER.y / 2);
 
     ctx.strokeStyle = "#c9963b";
