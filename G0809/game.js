@@ -393,8 +393,10 @@
     p.y = clamp(p.y, CHAMBER.y + p.r + 4, CHAMBER.y + CHAMBER.h - p.r - 4);
     p.angle = Math.atan2(pointer.y - p.y, pointer.x - p.x);
 
-    // Rising water every 10 seconds (inactive during controlled tutorial page 1)
-    if (state.page > 1) {
+    // Rising water every 10 seconds (driven by separate level constraint)
+    const activeCfg = LEVEL_CONFIGS[state.page];
+    const tideActive = activeCfg ? activeCfg.tideActive : state.page > 1;
+    if (tideActive) {
       state.tideTimer -= dt;
       if (state.tideTimer <= 0) {
         state.waterStep += 1;
