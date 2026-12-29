@@ -175,3 +175,21 @@ body {
 .start-btn:active {
   transform: translateY(1px);
 }
+
+.bindings-bar {
+  width: min(960px, 100%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--parchment);
+  background: rgba(26, 18, 13, 0.72);
+  border: 1px solid rgba(201, 150, 59, 0.45);
+  border-radius: 5px;
+}
+
+.bindings-bar strong {
+  color: #f3c86b;
+}

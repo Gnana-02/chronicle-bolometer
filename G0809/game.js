@@ -757,11 +757,20 @@
     pointer.y = clamp((evt.clientY - canvasBounds.top) * scaleY, 0, H);
   }
 
+  function clearHeldInputs() {
+    keys.clear();
+    pointer.down = false;
+  }
+
+  function actionPulse() {
+    triggerPulse();
+  }
+
   canvas.addEventListener("mousemove", updatePointer);
   canvas.addEventListener("mousedown", (evt) => {
     updatePointer(evt);
     pointer.down = true;
-    triggerPulse();
+    actionPulse();
   });
   window.addEventListener("mouseup", () => {
     pointer.down = false;
@@ -769,13 +778,21 @@
 
   window.addEventListener("keydown", (evt) => {
     keys.add(evt.code);
-    if (evt.code === "Space" && state.mode === "playing") {
+    if ((evt.code === "Space" || evt.code === "Enter") && state.mode === "playing" && !evt.repeat) {
       evt.preventDefault();
-      triggerPulse();
+      actionPulse();
+    } else if (evt.code === "KeyR" && state.mode !== "menu" && !evt.repeat) {
+      evt.preventDefault();
+      startGame();
     }
   });
   window.addEventListener("keyup", (evt) => {
     keys.delete(evt.code);
+  });
+
+  window.addEventListener("blur", clearHeldInputs);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearHeldInputs();
   });
 
   startBtn.addEventListener("click", startGame);
