@@ -176,6 +176,34 @@ body {
   transform: translateY(1px);
 }
 
+.overlay-actions {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.retry-btn {
+  appearance: none;
+  border: 2px solid var(--gold);
+  background: linear-gradient(180deg, #5a432b, #3c2b1a);
+  color: #fff3da;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 16px;
+  font-weight: bold;
+  letter-spacing: 0.05em;
+  padding: 12px 22px;
+  border-radius: 5px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.retry-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+}
+
 .bindings-bar {
   width: min(960px, 100%);
   display: flex;

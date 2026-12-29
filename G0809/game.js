@@ -9,6 +9,7 @@
   const overlayDesc = document.getElementById("overlay-desc");
   const overlayScore = document.getElementById("overlay-score");
   const startBtn = document.getElementById("start-btn");
+  const retryBtn = document.getElementById("retry-btn");
 
   const hudPage = document.getElementById("hud-page");
   const hudMapped = document.getElementById("hud-mapped");
@@ -214,16 +215,33 @@
     setupPage(1);
     overlay.classList.add("hidden");
     overlayScore.classList.add("hidden");
+    retryBtn.classList.add("hidden");
+    startBtn.textContent = "Open Folio & Start";
     syncHud();
+  }
+
+  function winLevelOne() {
+    state.mode = "victory";
+    syncHud();
+    overlayTitle.textContent = "Folio I Mapped";
+    overlayDesc.textContent =
+      "All hidden heat sources aligned and mapped before fading marginalia ink began cycling.";
+    overlayScore.textContent = `Score: ${state.score} · Time: ${Math.floor(state.elapsedTime)}s`;
+    overlayScore.classList.remove("hidden");
+    startBtn.textContent = "Continue to Folio II";
+    retryBtn.classList.remove("hidden");
+    overlay.classList.remove("hidden");
   }
 
   function endGame(reason) {
     state.mode = "gameover";
+    syncHud();
     overlayTitle.textContent = "Folio Submerged";
     overlayDesc.textContent = reason;
-    overlayScore.textContent = `Final Score: ${state.score} · Page ${state.page}`;
+    overlayScore.textContent = `Final Score: ${state.score} · Page ${state.page} · Time: ${Math.floor(state.elapsedTime)}s`;
     overlayScore.classList.remove("hidden");
-    startBtn.textContent = "Open New Folio";
+    startBtn.textContent = "Retry (R)";
+    retryBtn.classList.add("hidden");
     overlay.classList.remove("hidden");
   }
 
@@ -431,13 +449,17 @@
       ? Math.round(clamp(1 - nearestDist / 320, 0, 1) * 100)
       : 0;
 
-    // All seals mapped -> next manuscript page
+    // All seals mapped -> Level 1 victory or next manuscript page
     if (mappedCount === state.seals.length && state.seals.length > 0) {
       state.score += 200;
+      spawnParticles(p.x, p.y, "#ffe08a", 24, 150);
+      if (state.page === 1) {
+        winLevelOne();
+        return;
+      }
       state.waterStep = Math.max(0, state.waterStep - 1);
       state.tideTimer = TIDE_INTERVAL;
       setupPage(state.page + 1);
-      spawnParticles(p.x, p.y, "#ffe08a", 24, 150);
     }
 
     // Update fading marginalia ink hazards
@@ -873,7 +895,7 @@
     if ((evt.code === "Space" || evt.code === "Enter") && state.mode === "playing" && !evt.repeat) {
       evt.preventDefault();
       actionPulse();
-    } else if (evt.code === "KeyR" && state.mode !== "menu" && !evt.repeat) {
+    } else if (evt.code === "KeyR" && !evt.repeat) {
       evt.preventDefault();
       startGame();
     } else if (evt.code === "KeyH" && !evt.repeat) {
@@ -890,7 +912,21 @@
     if (document.hidden) clearHeldInputs();
   });
 
-  startBtn.addEventListener("click", startGame);
+  startBtn.addEventListener("click", () => {
+    if (state.mode === "victory") {
+      state.mode = "playing";
+      state.waterStep = 0;
+      state.tideTimer = TIDE_INTERVAL;
+      setupPage(2);
+      overlay.classList.add("hidden");
+      overlayScore.classList.add("hidden");
+      retryBtn.classList.add("hidden");
+      syncHud();
+    } else {
+      startGame();
+    }
+  });
+  retryBtn.addEventListener("click", startGame);
 
   // Initialize and start the single rAF loop
   setupPage(1);
