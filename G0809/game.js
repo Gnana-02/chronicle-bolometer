@@ -101,41 +101,63 @@
     state.levers = [];
     state.inks = [];
 
+    const openingSeals = [
+      { x: CHAMBER.x + CHAMBER.w * 0.28, y: CHAMBER.y + CHAMBER.h * 0.34, r: 22 },
+      { x: CHAMBER.x + CHAMBER.w * 0.72, y: CHAMBER.y + CHAMBER.h * 0.32, r: 22 },
+      { x: CHAMBER.x + CHAMBER.w * 0.36, y: CHAMBER.y + CHAMBER.h * 0.62, r: 22 },
+      { x: CHAMBER.x + CHAMBER.w * 0.66, y: CHAMBER.y + CHAMBER.h * 0.60, r: 22 },
+    ];
+
     const sealCount = Math.min(4 + pageNum - 1, 8);
     for (let i = 0; i < sealCount; i++) {
       let sx = 0;
       let sy = 0;
-      let tries = 0;
-      do {
-        sx = rand(CHAMBER.x + 70, CHAMBER.x + CHAMBER.w - 70);
-        sy = rand(CHAMBER.y + 64, CHAMBER.y + CHAMBER.h - 140);
-        tries++;
-      } while (
-        tries < 30 &&
-        state.seals.some((s) => dist(s.x, s.y, sx, sy) < 95)
-      );
+      if (pageNum === 1 && i < openingSeals.length) {
+        sx = openingSeals[i].x;
+        sy = openingSeals[i].y;
+      } else {
+        let tries = 0;
+        do {
+          sx = rand(CHAMBER.x + 70, CHAMBER.x + CHAMBER.w - 70);
+          sy = rand(CHAMBER.y + 64, CHAMBER.y + CHAMBER.h - 140);
+          tries++;
+        } while (
+          tries < 30 &&
+          state.seals.some((s) => dist(s.x, s.y, sx, sy) < 95)
+        );
+      }
 
       state.seals.push({
+        id: `seal-${i + 1}`,
+        shape: "circle",
         x: sx,
         y: sy,
         r: 22,
         reveal: 0, // 0..1
         mapped: false,
-        pulse: rand(0, Math.PI * 2),
+        status: "idle", // idle | selected | completed
+        pulse: i * 0.9,
+        reset: { x: sx, y: sy, r: 22, reveal: 0, mapped: false, status: "idle" },
       });
     }
 
     // Three lower control levers that can be submerged as water rises
     const leverPositions = [0.22, 0.5, 0.78];
     for (let i = 0; i < leverPositions.length; i++) {
+      const lx = CHAMBER.x + CHAMBER.w * leverPositions[i];
+      const ly = CHAMBER.y + CHAMBER.h - 46 - (i === 1 ? 18 : 0);
       state.levers.push({
-        x: CHAMBER.x + CHAMBER.w * leverPositions[i],
-        y: CHAMBER.y + CHAMBER.h - 46 - (i === 1 ? 18 : 0),
+        id: `lever-${i + 1}`,
+        shape: "rect",
+        x: lx,
+        y: ly,
         w: 36,
         h: 44,
         cooldown: 0,
         pulled: 0,
         submerged: false,
+        status: "idle", // idle | selected | completed | submerged
+        reset: { x: lx, y: ly, w: 36, h: 44, cooldown: 0, pulled: 0, submerged: false, status: "idle" },
       });
     }
 
@@ -312,6 +334,16 @@
       lever.submerged = lever.y + 8 >= waterY;
       if (lever.cooldown > 0) lever.cooldown = Math.max(0, lever.cooldown - dt);
       if (lever.pulled > 0) lever.pulled = Math.max(0, lever.pulled - dt);
+
+      if (lever.submerged) {
+        lever.status = "submerged";
+      } else if (lever.cooldown > 0) {
+        lever.status = "completed";
+      } else if (dist(pointer.x, pointer.y, lever.x, lever.y) < 44 || dist(p.x, p.y, lever.x, lever.y) < 68) {
+        lever.status = "selected";
+      } else {
+        lever.status = "idle";
+      }
     }
 
     // Beam segment
@@ -324,18 +356,21 @@
     for (const seal of state.seals) {
       seal.pulse += dt * 3;
       if (seal.mapped) {
+        seal.status = "completed";
         mappedCount++;
         continue;
       }
       const beamDist = pointToSegmentDist(seal.x, seal.y, p.x, p.y, bx, by);
       const inBeam = beamDist < seal.r + 22;
       if (inBeam) {
+        seal.status = "selected";
         seal.reveal = clamp(seal.reveal + dt * 0.65, 0, 1);
         if (Math.random() < 0.25) {
           spawnParticles(seal.x, seal.y, "#f7c966", 1, 45);
         }
         if (seal.reveal >= 1) {
           seal.mapped = true;
+          seal.status = "completed";
           state.firstSealMapped = true;
           mappedCount++;
           state.score += 150;
@@ -343,6 +378,7 @@
           spawnParticles(seal.x, seal.y, "#ffcf6e", 18, 130);
         }
       } else {
+        seal.status = "idle";
         seal.reveal = Math.max(0, seal.reveal - dt * 0.08);
       }
     }
@@ -493,33 +529,68 @@
     ctx.closePath();
     ctx.fill();
 
-    // Hidden heat sources / parchment seal bolometers
+    // Hidden heat sources / parchment seal bolometers (distinct idle, selected, completed states)
     for (const seal of state.seals) {
-      const heatAlpha = seal.mapped ? 0.95 : 0.14 + seal.reveal * 0.8 + 0.06 * Math.sin(seal.pulse);
-      const sealGlow = ctx.createRadialGradient(seal.x, seal.y, 4, seal.x, seal.y, seal.r + 22);
-      if (seal.mapped) {
-        sealGlow.addColorStop(0, "rgba(255, 210, 96, 0.65)");
-        sealGlow.addColorStop(1, "rgba(255, 210, 96, 0)");
+      const isSelected = seal.status === "selected";
+      const isCompleted = seal.status === "completed";
+      const heatAlpha = isCompleted ? 0.95 : 0.16 + seal.reveal * 0.78 + 0.06 * Math.sin(seal.pulse);
+
+      const sealGlow = ctx.createRadialGradient(seal.x, seal.y, 4, seal.x, seal.y, seal.r + (isSelected ? 30 : 22));
+      if (isCompleted) {
+        sealGlow.addColorStop(0, "rgba(255, 214, 102, 0.7)");
+        sealGlow.addColorStop(1, "rgba(255, 214, 102, 0)");
+      } else if (isSelected) {
+        sealGlow.addColorStop(0, "rgba(255, 168, 76, 0.75)");
+        sealGlow.addColorStop(1, "rgba(204, 82, 46, 0)");
       } else {
-        sealGlow.addColorStop(0, `rgba(204, 82, 46, ${heatAlpha})`);
+        sealGlow.addColorStop(0, `rgba(180, 72, 42, ${heatAlpha})`);
         sealGlow.addColorStop(1, "rgba(143, 45, 36, 0)");
       }
       ctx.fillStyle = sealGlow;
       ctx.beginPath();
-      ctx.arc(seal.x, seal.y, seal.r + 22, 0, Math.PI * 2);
+      ctx.arc(seal.x, seal.y, seal.r + (isSelected ? 30 : 22), 0, Math.PI * 2);
       ctx.fill();
 
       // Wax seal circle
       ctx.beginPath();
       ctx.arc(seal.x, seal.y, seal.r, 0, Math.PI * 2);
-      ctx.fillStyle = seal.mapped ? "#c9963b" : `rgba(143, 45, 36, ${Math.max(0.2, heatAlpha)})`;
+      ctx.fillStyle = isCompleted
+        ? "#c9963b"
+        : isSelected
+          ? "#c24f2c"
+          : `rgba(143, 45, 36, ${Math.max(0.28, heatAlpha)})`;
       ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = seal.mapped ? "#fff0be" : `rgba(240, 200, 120, ${heatAlpha})`;
+      ctx.lineWidth = isSelected ? 3 : 2;
+      ctx.strokeStyle = isCompleted
+        ? "#fff4cf"
+        : isSelected
+          ? "#ffe08a"
+          : `rgba(240, 200, 120, ${Math.max(0.3, heatAlpha)})`;
       ctx.stroke();
 
+      // Selected dashed reticle
+      if (isSelected) {
+        ctx.save();
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.arc(seal.x, seal.y, seal.r + 11, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(255, 224, 138, 0.9)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Completed double-ring emblem
+      if (isCompleted) {
+        ctx.fillStyle = "#fff4cf";
+        ctx.font = "bold 16px Georgia, serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("✦", seal.x, seal.y + 1);
+      }
+
       // Progress ring
-      if (!seal.mapped && seal.reveal > 0) {
+      if (!isCompleted && seal.reveal > 0) {
         ctx.beginPath();
         ctx.arc(seal.x, seal.y, seal.r + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * seal.reveal);
         ctx.strokeStyle = "#ffd977";
@@ -551,26 +622,41 @@
       }
     }
 
-    // Lower control levers
+    // Lower control levers (distinct idle, selected, completed, submerged states)
     for (const lever of state.levers) {
+      const isSelected = lever.status === "selected";
+      const isCompleted = lever.status === "completed";
+      const isSubmerged = lever.status === "submerged";
+
       ctx.save();
       ctx.translate(lever.x, lever.y);
-      ctx.fillStyle = lever.submerged ? "#39464f" : "#6b4c2d";
-      ctx.strokeStyle = lever.submerged ? "#5a7282" : lever.cooldown > 0 ? "#8a704a" : "#e3b559";
-      ctx.lineWidth = 2;
+      if (isSelected) {
+        ctx.fillStyle = "rgba(255, 216, 110, 0.22)";
+        ctx.fillRect(-23, -27, 46, 54);
+      }
+
+      ctx.fillStyle = isSubmerged ? "#39464f" : isCompleted ? "#495439" : "#6b4c2d";
+      ctx.strokeStyle = isSubmerged
+        ? "#5a7282"
+        : isSelected
+          ? "#ffe48f"
+          : isCompleted
+            ? "#9ac27e"
+            : "#e3b559";
+      ctx.lineWidth = isSelected ? 3 : 2;
       ctx.fillRect(-16, -20, 32, 40);
       ctx.strokeRect(-16, -20, 32, 40);
 
       // Lever arm
-      const armY = lever.pulled > 0 ? 10 : -10;
-      ctx.strokeStyle = lever.submerged ? "#6f8696" : "#f0cf84";
+      const armY = isCompleted || lever.pulled > 0 ? 10 : -10;
+      ctx.strokeStyle = isSubmerged ? "#6f8696" : isCompleted ? "#d4e8bf" : "#f0cf84";
       ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.moveTo(0, 0);
       ctx.lineTo(0, armY);
       ctx.stroke();
 
-      ctx.fillStyle = lever.submerged ? "#4e6473" : lever.cooldown > 0 ? "#7a5b3c" : "#c93f32";
+      ctx.fillStyle = isSubmerged ? "#4e6473" : isCompleted ? "#6ca156" : "#c93f32";
       ctx.beginPath();
       ctx.arc(0, armY, 6, 0, Math.PI * 2);
       ctx.fill();
