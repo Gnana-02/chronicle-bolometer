@@ -18,6 +18,7 @@
   const hudTideWrap = document.getElementById("hud-tide-wrap");
   const hudTide = document.getElementById("hud-tide");
   const hudHp = document.getElementById("hud-hp");
+  const muteBtn = document.getElementById("mute-btn");
 
   const W = canvas.width;
   const H = canvas.height;
@@ -68,6 +69,8 @@
     pulseFlash: 0,
     firstSealMapped: false,
     showHelp: false,
+    muted: false,
+    warningPlayedForCycle: false,
     heatReading: 0,
     missMarkers: [],
     player: { x: W / 2, y: H * 0.45, r: 16, angle: 0, speed: 235 },
@@ -112,6 +115,56 @@
       ],
     },
   };
+
+  let audioCtx = null;
+
+  function ensureAudioContext() {
+    if (state.muted || typeof window === "undefined") return null;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    if (!audioCtx) audioCtx = new Ctx();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    return audioCtx;
+  }
+
+  function playCue(type) {
+    if (state.muted) return;
+    const ctxAudio = ensureAudioContext();
+    if (!ctxAudio) return;
+
+    const now = ctxAudio.currentTime;
+    const playTone = (freq, endFreq, duration, wave, gainVal, offset = 0) => {
+      const osc = ctxAudio.createOscillator();
+      const gain = ctxAudio.createGain();
+      osc.type = wave;
+      osc.frequency.setValueAtTime(freq, now + offset);
+      if (endFreq !== freq) {
+        osc.frequency.exponentialRampToValueAtTime(endFreq, now + offset + duration);
+      }
+      gain.gain.setValueAtTime(gainVal, now + offset);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + duration);
+      osc.connect(gain);
+      gain.connect(ctxAudio.destination);
+      osc.start(now + offset);
+      osc.stop(now + offset + duration + 0.01);
+    };
+
+    if (type === "valid") {
+      playTone(660, 880, 0.11, "triangle", 0.09);
+    } else if (type === "warning") {
+      playTone(240, 185, 0.18, "sawtooth", 0.06);
+    } else if (type === "complete") {
+      playTone(523.25, 523.25, 0.12, "triangle", 0.08, 0);
+      playTone(659.25, 659.25, 0.12, "triangle", 0.08, 0.07);
+      playTone(783.99, 783.99, 0.18, "triangle", 0.09, 0.14);
+    }
+  }
+
+  function toggleMute() {
+    state.muted = !state.muted;
+    muteBtn.setAttribute("aria-pressed", String(state.muted));
+    muteBtn.textContent = state.muted ? "Sound: Muted (M)" : "Sound: On (M)";
+  }
 
   function rand(min, max) {
     return min + Math.random() * (max - min);
@@ -328,6 +381,7 @@
     state.score += 150;
     if (!prefersReducedMotion) state.shake = 4;
     spawnParticles(seal.x, seal.y, "#ffcf6e", 18, 130);
+    playCue("complete");
     return true;
   }
 
@@ -352,6 +406,7 @@
         state.tideTimer = TIDE_INTERVAL;
         state.score += 40;
         spawnParticles(lever.x, lever.y, "#e8b954", 12, 100);
+        playCue("valid");
         return;
       }
     }
@@ -368,6 +423,7 @@
           hitSource = true;
           seal.reveal = clamp(seal.reveal + 0.32, 0, 1);
           spawnParticles(seal.x, seal.y, "#f5c25b", 8, 90);
+          playCue("valid");
           if (seal.reveal >= 1) {
             completeSeal(seal);
           }
@@ -437,9 +493,14 @@
     const maxWaterSteps = activeCfg ? activeCfg.maxWaterSteps : MAX_WATER_STEPS;
     if (tideActive) {
       state.tideTimer -= dt;
+      if (state.tideTimer <= 3.0 && !state.warningPlayedForCycle) {
+        state.warningPlayedForCycle = true;
+        playCue("warning");
+      }
       if (state.tideTimer <= 0) {
         state.waterStep += 1;
         state.tideTimer = tideInterval;
+        state.warningPlayedForCycle = false;
         state.tideSurgeActive = 1.2;
         state.tideRecovery = 2.0;
         state.shake = 5;
@@ -994,6 +1055,7 @@
 
   canvas.addEventListener("mousemove", updatePointer);
   canvas.addEventListener("mousedown", (evt) => {
+    ensureAudioContext();
     updatePointer(evt);
     pointer.down = true;
     actionPulse();
@@ -1013,6 +1075,9 @@
     } else if (evt.code === "KeyH" && !evt.repeat) {
       evt.preventDefault();
       state.showHelp = !state.showHelp;
+    } else if (evt.code === "KeyM" && !evt.repeat) {
+      evt.preventDefault();
+      toggleMute();
     }
   });
   window.addEventListener("keyup", (evt) => {
@@ -1024,7 +1089,10 @@
     if (document.hidden) clearHeldInputs();
   });
 
+  muteBtn.addEventListener("click", toggleMute);
+
   startBtn.addEventListener("click", () => {
+    ensureAudioContext();
     if (state.mode === "victory") {
       state.mode = "playing";
       state.waterStep = 0;

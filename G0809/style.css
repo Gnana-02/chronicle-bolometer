@@ -77,6 +77,24 @@ body {
   color: var(--crimson);
 }
 
+.mute-btn {
+  appearance: none;
+  border: 1px solid var(--gold);
+  background: rgba(42, 29, 20, 0.1);
+  color: var(--ink);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 12px;
+  font-weight: bold;
+  padding: 3px 9px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.mute-btn[aria-pressed="true"] {
+  background: var(--crimson);
+  color: #fff3da;
+}
+
 .stage-wrap {
   position: relative;
   width: min(960px, 100%, calc((100vh - 86px) * 16 / 9));
