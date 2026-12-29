@@ -56,6 +56,7 @@
     waterStep: 0,
     tideTimer: TIDE_INTERVAL,
     pulseFlash: 0,
+    firstSealMapped: false,
     player: { x: W / 2, y: H * 0.45, r: 16, angle: 0, speed: 235 },
     seals: [],
     levers: [],
@@ -138,8 +139,8 @@
       });
     }
 
-    // Spawn initial fading marginalia ink hazards
-    const inkCount = 2 + Math.min(pageNum, 4);
+    // Spawn fading marginalia ink hazards only after the tutorial page
+    const inkCount = pageNum === 1 ? 0 : 2 + Math.min(pageNum, 4);
     for (let i = 0; i < inkCount; i++) {
       spawnInkHazard();
     }
@@ -174,6 +175,7 @@
     state.waterLevel = 0.04;
     state.tideTimer = TIDE_INTERVAL;
     state.pulseFlash = 0;
+    state.firstSealMapped = false;
     state.particles = [];
     state.player.x = CHAMBER.x + CHAMBER.w / 2;
     state.player.y = CHAMBER.y + CHAMBER.h * 0.42;
@@ -285,16 +287,20 @@
     p.y = clamp(p.y, CHAMBER.y + p.r + 4, CHAMBER.y + CHAMBER.h - p.r - 4);
     p.angle = Math.atan2(pointer.y - p.y, pointer.x - p.x);
 
-    // Rising water every 10 seconds
-    state.tideTimer -= dt;
-    if (state.tideTimer <= 0) {
-      state.waterStep += 1;
-      state.tideTimer = TIDE_INTERVAL;
-      state.shake = 5;
-      if (state.waterStep >= MAX_WATER_STEPS) {
-        endGame("The rising tide flooded every lower control lever and drowned the chamber.");
-        return;
+    // Rising water every 10 seconds (inactive during controlled tutorial page 1)
+    if (state.page > 1) {
+      state.tideTimer -= dt;
+      if (state.tideTimer <= 0) {
+        state.waterStep += 1;
+        state.tideTimer = TIDE_INTERVAL;
+        state.shake = 5;
+        if (state.waterStep >= MAX_WATER_STEPS) {
+          endGame("The rising tide flooded every lower control lever and drowned the chamber.");
+          return;
+        }
       }
+    } else {
+      state.tideTimer = TIDE_INTERVAL;
     }
 
     const targetWater = 0.04 + (state.waterStep / MAX_WATER_STEPS) * 0.52;
@@ -330,6 +336,7 @@
         }
         if (seal.reveal >= 1) {
           seal.mapped = true;
+          state.firstSealMapped = true;
           mappedCount++;
           state.score += 150;
           state.shake = 4;
@@ -399,8 +406,35 @@
     }
 
     // Gold inner border around dark chamber
-    ctx.fillStyle = "#161116";
+    ctx.fillStyle = "#120d14";
     ctx.fillRect(CHAMBER.x, CHAMBER.y, CHAMBER.w, CHAMBER.h);
+
+    // Subtle low-contrast chamber masonry & astrolabe arcs (keeps usable objects prominent)
+    ctx.save();
+    ctx.strokeStyle = "rgba(186, 152, 92, 0.08)";
+    ctx.lineWidth = 1;
+    const cx = CHAMBER.x + CHAMBER.w / 2;
+    const cy = CHAMBER.y + CHAMBER.h / 2;
+    for (const r of [90, 170, 250]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(cx, CHAMBER.y);
+    ctx.lineTo(cx, CHAMBER.y + CHAMBER.h);
+    ctx.moveTo(CHAMBER.x, cy);
+    ctx.lineTo(CHAMBER.x + CHAMBER.w, cy);
+    ctx.stroke();
+    ctx.restore();
+
+    // Folio label etched on top parchment margin
+    ctx.fillStyle = "#6e4b28";
+    ctx.font = "italic bold 13px Georgia, serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const folioLabel = state.page === 1 ? "Folio I — Tutorial Chamber" : `Folio ${state.page}`;
+    ctx.fillText(folioLabel, W / 2, CHAMBER.y / 2);
 
     ctx.strokeStyle = "#c9963b";
     ctx.lineWidth = 4;
@@ -491,6 +525,29 @@
         ctx.strokeStyle = "#ffd977";
         ctx.lineWidth = 3;
         ctx.stroke();
+      }
+    }
+
+    // First-interaction hint (removed automatically once the first seal is mapped)
+    if (!state.firstSealMapped && state.mode === "playing") {
+      const targetSeal = state.seals.find((s) => !s.mapped);
+      if (targetSeal) {
+        const hx = targetSeal.x;
+        const hy = targetSeal.y - targetSeal.r - 24;
+        ctx.save();
+        ctx.font = "bold 12px Georgia, serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const text = "Aim beam here";
+        const tw = ctx.measureText(text).width + 16;
+        ctx.fillStyle = "rgba(245, 232, 200, 0.94)";
+        ctx.strokeStyle = "#c9963b";
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(hx - tw / 2, hy - 11, tw, 22);
+        ctx.strokeRect(hx - tw / 2, hy - 11, tw, 22);
+        ctx.fillStyle = "#2a1d14";
+        ctx.fillText(text, hx, hy + 1);
+        ctx.restore();
       }
     }
 
